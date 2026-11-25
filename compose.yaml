@@ -1,0 +1,25 @@
+# PostgreSQL of the academic-service (EST-01, D50): each service owns its database.
+# Started by Spring Boot itself on ./mvnw spring-boot:run (spring-boot-docker-compose), which also
+# points the datasource at it. Port 5433 only on this machine (D33).
+
+name: scea-academic
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: scea_academic
+      POSTGRES_USER: ${DB_USER:-scea_academic}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-scea-dev}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    ports:
+      - "127.0.0.1:${DB_PORT:-5433}:5432"
+    volumes:
+      - academic-db:/var/lib/postgresql/data
+
+volumes:
+  academic-db:
