@@ -81,12 +81,23 @@ class AcademicServiceApplicationTests {
         assertThat(send(get("/institutions").header("Authorization", "Bearer " + expired)).statusCode()).isEqualTo(401);
     }
 
-    /** No controller yet (EST-02): a valid token goes past the security filter and finds no route. */
+    /** A valid token of an administrator reaches the route of the module (EST-02). */
     @Test
     void tokenOfTheIdentityServiceIsAccepted() throws Exception {
         String valid = token(SECRET, Instant.now().plusSeconds(300));
 
-        assertThat(send(get("/institutions").header("Authorization", "Bearer " + valid)).statusCode()).isEqualTo(404);
+        HttpResponse<String> response = send(get("/institutions").header("Authorization", "Bearer " + valid));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains("\"content\"");
+    }
+
+    /** The profiles come from the token: a professor without the Administrador profile is refused (RF001, RF002). */
+    @Test
+    void profileOfTheTokenIsChecked() throws Exception {
+        String professor = token(SECRET, Instant.now().plusSeconds(300), List.of("USER"));
+
+        assertThat(send(get("/institutions").header("Authorization", "Bearer " + professor)).statusCode()).isEqualTo(403);
     }
 
     /** CORS belongs to the gateway; a second Access-Control-Allow-Origin would make the browser refuse the answer. */
@@ -102,6 +113,10 @@ class AcademicServiceApplicationTests {
 
     /** A token as the identity-service issues it: HS256, issuer "scea", the account in "sub", profiles in "roles". */
     private static String token(String secret, Instant expiresAt) {
+        return token(secret, expiresAt, List.of("ADMIN"));
+    }
+
+    private static String token(String secret, Instant expiresAt, List<String> roles) {
         NimbusJwtEncoder encoder = NimbusJwtEncoder
                 .withSecretKey(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256")).build();
         JwtClaimsSet claims = JwtClaimsSet.builder()
@@ -109,7 +124,7 @@ class AcademicServiceApplicationTests {
                 .subject(UUID.randomUUID().toString())
                 .issuedAt(expiresAt.minusSeconds(600))
                 .expiresAt(expiresAt)
-                .claim("roles", List.of("ADMIN"))
+                .claim("roles", roles)
                 .build();
         return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
     }

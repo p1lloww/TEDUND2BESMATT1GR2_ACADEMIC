@@ -4,6 +4,7 @@ import br.edu.ucsal.as.scea.shared.exception.BusinessException;
 import br.edu.ucsal.as.scea.shared.exception.BusinessRuleException;
 import br.edu.ucsal.as.scea.shared.exception.ConflictException;
 import br.edu.ucsal.as.scea.shared.exception.ResourceNotFoundException;
+import br.edu.ucsal.as.scea.shared.exception.ServiceUnavailableException;
 import br.edu.ucsal.as.scea.shared.exception.UnauthenticatedException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolation;
@@ -48,7 +49,8 @@ import java.util.stream.Collectors;
  * detail (stack trace, SQL, class names) is sent to the client; unexpected errors are logged.
  *
  * <p>Services report refusals with {@link BusinessRuleException} (422), {@link ConflictException}
- * (409), {@link ResourceNotFoundException} (404) or {@link UnauthenticatedException} (401).
+ * (409), {@link ResourceNotFoundException} (404), {@link UnauthenticatedException} (401) or
+ * {@link ServiceUnavailableException} (503, another service cannot answer).
  * Controllers do not catch them.
  *
  * <p>Only exceptions raised inside Spring MVC get here. A request refused by the Spring Security
@@ -165,6 +167,12 @@ public class GlobalExceptionHandler {
     @ResponseStatus(HttpStatus.UNAUTHORIZED)
     public ApiError handleUnauthenticated(UnauthenticatedException ex, HttpServletRequest request) {
         return businessError(HttpStatus.UNAUTHORIZED, ex, request);
+    }
+
+    @ExceptionHandler(ServiceUnavailableException.class)
+    @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+    public ApiError handleServiceUnavailable(ServiceUnavailableException ex, HttpServletRequest request) {
+        return businessError(HttpStatus.SERVICE_UNAVAILABLE, ex, request);
     }
 
     // ---------------------------------------------------------------- Spring Security inside MVC

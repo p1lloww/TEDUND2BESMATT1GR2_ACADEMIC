@@ -41,9 +41,14 @@ identity-service.
 | Banco | `compose.yaml`, `src/main/resources/db/migration` | migrations da pasta `academic/` do monólito |
 | Código comum | `br.edu.ucsal.as.scea.shared` | cópia do `shared/` do monólito, sem `mail` (D50) |
 | Segurança | `shared/security/SecurityConfig`, `JwtConfig` | resource server: confere assinatura, expiração e emissor do JWT HS256 (D49) |
-| Módulo | `br.edu.ucsal.as.scea.academic` | entra no EST-02, nos mesmos pacotes do monólito |
+| Módulo | `br.edu.ucsal.as.scea.academic` | pacote `academic/` do monólito sem mudança de regra (EST-02) |
+| Contas e espaços | `identity/api` (contrato) e `academic/client` | contrato da `AccountsApi` copiado do identity; até o EST-04, `PendingAccountsApi` e `PendingCenterSpacesQuery` respondem 503 a tudo que depende do outro serviço |
 
 Sem CORS aqui: só o gateway conversa com o navegador.
+
+Até o EST-04 (clientes HTTP do identity e do spaces): cadastrar docente, trocar o e-mail ou inativar docente,
+inativar centro acadêmico e emitir os relatórios respondem **503**, sem deixar nada pela metade. O resto
+(IES, reitor, pró-reitorias, CA, cursos, turnos, listagens e edição de docente sem troca de e-mail) funciona.
 
 ## Testes
 
@@ -53,7 +58,8 @@ Sem CORS aqui: só o gateway conversa com o navegador.
 
 Usam um PostgreSQL descartável (Testcontainers), por isso precisam do Docker. Conferem as tabelas criadas
 pelo Flyway, o health e o resource server (sem token, token de outro segredo e token expirado recebem 401;
-token válido passa), além dos testes do `shared/` herdados do monólito.
+perfil sem ADMIN recebe 403), os testes do módulo e do `shared/` herdados do monólito e o 503 dos clientes
+pendentes sem deixar o docente pela metade.
 
 ## Versões
 

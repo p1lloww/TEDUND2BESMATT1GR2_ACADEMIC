@@ -3,6 +3,7 @@ package br.edu.ucsal.as.scea.shared.web.error;
 import br.edu.ucsal.as.scea.shared.exception.BusinessRuleException;
 import br.edu.ucsal.as.scea.shared.exception.ConflictException;
 import br.edu.ucsal.as.scea.shared.exception.ResourceNotFoundException;
+import br.edu.ucsal.as.scea.shared.exception.ServiceUnavailableException;
 import br.edu.ucsal.as.scea.shared.exception.UnauthenticatedException;
 import br.edu.ucsal.as.scea.shared.security.WebSecurityTestConfig;
 import br.edu.ucsal.as.scea.shared.web.sanitization.NoSanitization;
@@ -183,6 +184,13 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void anotherServiceOffTheAirReturns503WithTheServiceMessage() throws Exception {
+        mvc.perform(get("/test/unavailable"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.message").value("O serviço de contas de acesso está indisponível."));
+    }
+
+    @Test
     void unauthenticatedReturns401WithTheServiceMessage() throws Exception {
         mvc.perform(get("/test/unauthenticated"))
                 .andExpect(status().isUnauthorized())
@@ -318,6 +326,11 @@ class GlobalExceptionHandlerTest {
         @GetMapping("/conflict")
         public void conflict() {
             throw new ConflictException("acronym", "Já existe uma IES com esta sigla.");
+        }
+
+        @GetMapping("/unavailable")
+        public void unavailable() {
+            throw new ServiceUnavailableException("O serviço de contas de acesso está indisponível.");
         }
 
         @GetMapping("/integrity")
