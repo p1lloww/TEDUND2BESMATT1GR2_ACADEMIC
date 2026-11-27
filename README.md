@@ -46,9 +46,18 @@ identity-service.
 
 Sem CORS aqui: só o gateway conversa com o navegador.
 
-Até o EST-04 (clientes HTTP do identity e do spaces): cadastrar docente, trocar o e-mail ou inativar docente,
-inativar centro acadêmico e emitir os relatórios respondem **503**, sem deixar nada pela metade. O resto
-(IES, reitor, pró-reitorias, CA, cursos, turnos, listagens e edição de docente sem troca de e-mail) funciona.
+Cadastrar, editar e inativar docente são **sagas do orquestrador** (mexem também na conta, no identity): o
+gateway manda essas rotas a ele, e ele chama as rotas internas daqui (`/internal/professors`), cada passo com a
+sua compensação (EST-05):
+
+| Passo | Compensação (se a conta falhar) |
+|---|---|
+| `POST /internal/professors` (docente sem conta) | `DELETE /internal/professors/{id}` |
+| `PUT /internal/professors/{id}` (devolve o e-mail anterior) | `PUT /internal/professors/{id}/email` |
+| `PATCH /internal/professors/{id}/deactivate` | `PATCH /internal/professors/{id}/reactivate` |
+
+Até o EST-04 (clientes HTTP do identity e do spaces), inativar centro acadêmico e emitir os relatórios respondem
+**503**, sem deixar nada pela metade.
 
 ## Testes
 

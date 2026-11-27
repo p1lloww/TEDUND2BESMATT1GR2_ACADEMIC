@@ -125,4 +125,48 @@ class ProfessorTest {
         assertThatThrownBy(() -> ana.getStatusHistory().clear())
                 .isInstanceOf(UnsupportedOperationException.class);
     }
+
+    // ---------------------------------------------------------------- compensations of the sagas (EST-05, D55)
+
+    @Test
+    void reactivateUndoesTheDeactivationWithANewEntryInTheHistory() {
+        ana.deactivate("Afastamento", ADMIN, NOW);
+
+        ProfessorStatusHistory entry = ana.reactivate("Inativação desfeita", ADMIN, NOW.plusSeconds(1));
+
+        assertThat(ana.isActive()).isTrue();
+        assertThat(entry.getStatus()).isEqualTo(RegistrationStatus.ACTIVE);
+        // The history only grows: newest first, the deactivation is kept.
+        assertThat(ana.getStatusHistory()).extracting(ProfessorStatusHistory::getStatus)
+                .containsExactly(RegistrationStatus.ACTIVE, RegistrationStatus.INACTIVE);
+    }
+
+    @Test
+    void reactivateAnActiveProfessorIsRefused() {
+        assertThatThrownBy(() -> ana.reactivate("Inativação desfeita", ADMIN, NOW))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessage("O docente já está ativo.");
+        assertThat(ana.getStatusHistory()).isEmpty();
+    }
+
+    @Test
+    void restoreEmailGivesBackThePreviousOne() {
+        ana.update("M-1", "Ana Souza", "ana.nova@ucsal.br", "71999990000");
+
+        ana.restoreEmail(" Ana@UCSal.br ");
+
+        assertThat(ana.getEmail()).isEqualTo("Ana@UCSal.br");
+    }
+
+    @Test
+    void onlyAProfessorAsRegisteredMayBeRemoved() {
+        ana.requireRemovableAfterFailedRegistration();
+
+        ana.deactivate("Afastamento", ADMIN, NOW);
+        assertThatThrownBy(ana::requireRemovableAfterFailedRegistration)
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessage("O docente já tem histórico de situação e não pode ser removido.");
+        ana.reactivate("Inativação desfeita", ADMIN, NOW.plusSeconds(1));
+        assertThatThrownBy(ana::requireRemovableAfterFailedRegistration).isInstanceOf(BusinessRuleException.class);
+    }
 }

@@ -34,6 +34,13 @@ public interface ProfessorRepository extends JpaRepository<Professor, UUID>, Jpa
 
     boolean existsByRegistrationNumberAndIdNot(String registrationNumber, UUID id);
 
+    /** Whether the professor coordinates or coordinated a CA or a course, current or past (EST-05). */
+    @Query("""
+            select (select count(c) from CenterCoordinator c where c.professor.id = :professorId)
+                 + (select count(k) from CourseCoordinator k where k.professor.id = :professorId) > 0
+            from Professor p where p.id = :professorId""")
+    boolean hasCoordination(UUID professorId);
+
     /** Page of the listing (EST-05): also loads the CA, which every response shows. */
     @Override
     @EntityGraph(attributePaths = "center")

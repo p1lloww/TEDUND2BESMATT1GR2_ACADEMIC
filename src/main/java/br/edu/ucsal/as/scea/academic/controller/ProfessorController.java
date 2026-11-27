@@ -6,28 +6,15 @@ import jakarta.validation.constraints.Max;
 import br.edu.ucsal.as.scea.shared.web.PageResponse;
 import br.edu.ucsal.as.scea.academic.persistence.RegistrationStatus;
 import br.edu.ucsal.as.scea.academic.service.ProfessorService;
-import br.edu.ucsal.as.scea.academic.service.dto.CreateProfessorRequest;
-import br.edu.ucsal.as.scea.academic.service.dto.CreatedProfessorResponse;
-import br.edu.ucsal.as.scea.academic.service.dto.DeactivateProfessorRequest;
 import br.edu.ucsal.as.scea.academic.service.dto.ProfessorResponse;
-import br.edu.ucsal.as.scea.academic.service.dto.UpdateProfessorRequest;
 import br.edu.ucsal.as.scea.shared.security.AccessProfiles;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.validation.Valid;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
@@ -35,14 +22,16 @@ import java.util.UUID;
 /**
  * REST endpoints of the professor (EST-04, RF015 to RF018).
  *
- * <p>Only translates HTTP to service calls: rules and validations are in {@link ProfessorService}
- * and in the entity (RNF022, D24). There is no DELETE (D07). Administrator only (IDA-03, RNF010),
+ * <p>Only the reads (EST-05): registering, editing and deactivating a professor also touch the access
+ * account, so they are sagas of the orchestrator (ORQ-02 to ORQ-04), which the gateway routes there and
+ * which call {@code InternalProfessorController}. Rules and validations are in {@link ProfessorService}
+ * and in the entity (RNF022, D24). Administrator only (IDA-03, RNF010),
  * which also keeps e-mail and phone away from the other profiles (LGPD, RNF017).
  */
 @RestController
 @PreAuthorize(AccessProfiles.ADMIN)
 @RequestMapping("/professors")
-@Tag(name = "Docente", description = "Docentes, conta de acesso e histórico de situação (RF015 a RF018)")
+@Tag(name = "Docente", description = "Consulta de docentes e do histórico de situação (RF018, RF020)")
 public class ProfessorController {
 
     private final ProfessorService service;
@@ -68,34 +57,5 @@ public class ProfessorController {
     @Operation(summary = "Detalha um docente com o CA e o histórico de situação (data, motivo e administrador)")
     public ProfessorResponse get(@PathVariable UUID id) {
         return service.get(id);
-    }
-
-    @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Cadastra um docente (ativo, com a data de hoje) num CA ativo e cria a conta de acesso; "
-            + "o convite para definir a senha vai ao e-mail informado e o campo emailSent diz se ele saiu "
-            + "(se não saiu, o cadastro vale e o convite pode ser reenviado)")
-    public CreatedProfessorResponse create(@AuthenticationPrincipal Jwt token,
-                                           @Valid @RequestBody CreateProfessorRequest request) {
-        return service.create(administrator(token), request);
-    }
-
-    @PutMapping("/{id}")
-    @Operation(summary = "Edita matrícula, nome, e-mail e telefone (o CA não muda); o novo e-mail vira o login da conta")
-    public ProfessorResponse update(@AuthenticationPrincipal Jwt token, @PathVariable UUID id,
-                                    @Valid @RequestBody UpdateProfessorRequest request) {
-        return service.update(administrator(token), id, request);
-    }
-
-    @PatchMapping("/{id}/deactivate")
-    @Operation(summary = "Inativa o docente informando o motivo e bloqueia o acesso dele (não há exclusão)")
-    public ProfessorResponse deactivate(@AuthenticationPrincipal Jwt token, @PathVariable UUID id,
-                                        @Valid @RequestBody DeactivateProfessorRequest request) {
-        return service.deactivate(administrator(token), id, request.reason());
-    }
-
-    /** The token subject is the account id (IDA-02); the filter already refused requests without token. */
-    private static UUID administrator(Jwt token) {
-        return UUID.fromString(token.getSubject());
     }
 }
