@@ -29,11 +29,11 @@ import java.util.UUID;
  * Professor of an Academic Center (RF015 to RF018, RN006, RN009, DOC-01).
  *
  * <p>Belongs to one CA, fixed after registration (D30), and originates the access account (D15,
- * D25), which the service creates through the Identity and Access API. Composes its status
+ * D25), which the saga of the orchestrator creates in the identity-service (ORQ-02). Composes its status
  * history: every deactivation records the reason, the date and the administrator (RN009). Following
  * D24, the rules that depend only on the professor are here; the ones that need other records
- * (active CA, unique e-mail and registration number, the account) stay in the service. There is no
- * delete (D07).
+ * (active CA, unique e-mail and registration number) stay in the service. There is no delete (D07),
+ * except undoing a registration whose account was not created (EST-05).
  *
  * <p>{@code @BatchSize}: the coordinators of a list of CAs load their professors in batches, not
  * one query per professor.
@@ -113,12 +113,47 @@ public class Professor {
 
     /**
      * Logical deactivation with the reason, the date and the administrator in the history (RF017,
-     * RN009, D07). The account is blocked by the service, through the Identity API (RN028).
+     * RN009, D07). The account is blocked by the saga of the orchestrator (ORQ-04, RN028).
      */
     public ProfessorStatusHistory deactivate(String reason, UUID administratorAccountId, Instant changedAt) {
         if (!isActive()) {
             throw new BusinessRuleException("O docente já está inativo.");
         }
+        return record(RegistrationStatus.INACTIVE, reason, administratorAccountId, changedAt);
+    }
+
+    /**
+     * Compensation of the deactivation when the account could not be blocked (saga ORQ-04, EST-05, D55).
+     * The history only grows, like the audit log: a new ACTIVE entry says why, the INACTIVE one stays.
+     */
+    public ProfessorStatusHistory reactivate(String reason, UUID administratorAccountId, Instant changedAt) {
+        if (isActive()) {
+            throw new BusinessRuleException("O docente já está ativo.");
+        }
+        return record(RegistrationStatus.ACTIVE, reason, administratorAccountId, changedAt);
+    }
+
+    /**
+     * Compensation of an edition whose new e-mail the account refused (saga ORQ-03, EST-05): the professor
+     * gets back the e-mail it had, which is still the login of the account.
+     */
+    public void restoreEmail(String previousEmail) {
+        this.email = Objects.requireNonNull(previousEmail, "previousEmail").strip();
+    }
+
+    /**
+     * Compensation of a registration whose account was not created (saga ORQ-02, EST-05): only a professor
+     * that is still as it was registered may be removed, never one with a history of status.
+     */
+    public void requireRemovableAfterFailedRegistration() {
+        if (!isActive() || !statusHistory.isEmpty()) {
+            throw new BusinessRuleException("O docente já tem histórico de situação e não pode ser removido.");
+        }
+    }
+
+    /** Validates the reason first: a refused change leaves the status as it was. */
+    private ProfessorStatusHistory record(RegistrationStatus newStatus, String reason, UUID administratorAccountId,
+                                          Instant changedAt) {
         if (reason == null || reason.isBlank()) {
             throw new BusinessRuleException("reason", "Informe o motivo da inativação.");
         }
@@ -126,9 +161,9 @@ public class Professor {
             throw new BusinessRuleException("reason",
                     "O motivo deve ter no máximo " + REASON_MAX_LENGTH + " caracteres.");
         }
-        this.status = RegistrationStatus.INACTIVE;
-        ProfessorStatusHistory entry = new ProfessorStatusHistory(RegistrationStatus.INACTIVE, reason.strip(),
-                changedAt, administratorAccountId);
+        this.status = newStatus;
+        ProfessorStatusHistory entry = new ProfessorStatusHistory(newStatus, reason.strip(), changedAt,
+                administratorAccountId);
         statusHistory.add(0, entry);
         return entry;
     }

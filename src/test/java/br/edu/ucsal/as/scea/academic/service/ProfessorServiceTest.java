@@ -12,13 +12,11 @@ import br.edu.ucsal.as.scea.academic.persistence.Professor;
 import br.edu.ucsal.as.scea.academic.persistence.ProfessorRepository;
 import br.edu.ucsal.as.scea.academic.persistence.RegistrationStatus;
 import br.edu.ucsal.as.scea.academic.service.dto.CreateProfessorRequest;
-import br.edu.ucsal.as.scea.academic.service.dto.CreatedProfessorResponse;
 import br.edu.ucsal.as.scea.academic.service.dto.ProfessorResponse;
 import br.edu.ucsal.as.scea.academic.service.dto.ProfessorStatusResponse;
 import br.edu.ucsal.as.scea.academic.service.dto.UpdateProfessorRequest;
+import br.edu.ucsal.as.scea.academic.service.dto.UpdatedProfessorResponse;
 import br.edu.ucsal.as.scea.identity.api.AccountsApi;
-import br.edu.ucsal.as.scea.identity.api.CreateAccountCommand;
-import br.edu.ucsal.as.scea.identity.api.CreatedAccount;
 import br.edu.ucsal.as.scea.shared.audit.AuditEvent;
 import br.edu.ucsal.as.scea.shared.audit.OperationType;
 import br.edu.ucsal.as.scea.shared.exception.BusinessRuleException;
@@ -28,15 +26,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -53,9 +48,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.atLeastOnce;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -63,8 +55,10 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * Use cases of the professor (EST-04) with the repositories and the Identity API replaced by mocks:
- * no database. The rules kept by the entity itself are tested in {@code ProfessorTest}.
+ * Use cases of the professor (EST-04, EST-05) with the repositories and the Identity API replaced by mocks:
+ * no database. The changes touch only the professor: the account is a step of the sagas of the orchestrator
+ * (ORQ-02 to ORQ-04), which call the compensations tested here. The rules kept by the entity itself are
+ * tested in {@code ProfessorTest}.
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -84,92 +78,40 @@ class ProfessorServiceTest {
     private AccountsApi accounts;
     @Mock
     private ApplicationEventPublisher events;
-    @Mock
-    private PlatformTransactionManager transactionManager;
-
     private ProfessorService service;
-    /** Outcome of the invitation e-mail: it only turns true when the mailer runs, after the commit (IDA-11). */
-    private boolean invitationLeft;
     private Institution ucsal;
     private AcademicCenter ccet;
 
     @BeforeEach
     void setUp() {
-        service = new ProfessorService(professors, centers, accounts, events, Clock.fixed(NOW, ZONE),
-                new TransactionTemplate(transactionManager));
-        invitationLeft = false;
+        service = new ProfessorService(professors, centers, accounts, events, Clock.fixed(NOW, ZONE));
         when(professors.saveAndFlush(any())).thenAnswer(call -> withId(call.getArgument(0)));
-        when(accounts.createForProfessor(any())).thenReturn(new CreatedAccount(ACCOUNT, () -> invitationLeft));
+        when(accounts.findAccountIds(any())).thenReturn(Map.of());
 
         ucsal = withId(new Institution("UCSal", "Universidade Católica do Salvador",
                 "contato@ucsal.br", "7132038000", TODAY.minusYears(1)));
         ccet = existingCenter("CCET");
     }
 
-    // ---------------------------------------------------------------- create (RF015)
+    // ---------------------------------------------------------------- register (RF015, step of ORQ-02)
 
     @Test
-    void createRegistersActiveProfessorTodayAndCreatesTheAccount() {
-        CreatedProfessorResponse registered = service.create(ADMIN, createRequest(ccet.getId(), "M-1", "ana@ucsal.br"));
+    void registerSavesAnActiveProfessorTodayWithoutTouchingTheAccount() {
+        ProfessorResponse professor = service.register(ADMIN, createRequest(ccet.getId(), "M-1", "ana@ucsal.br"));
 
-        ProfessorResponse professor = registered.professor();
         assertThat(professor.status()).isEqualTo(RegistrationStatus.ACTIVE);
         assertThat(professor.registeredAt()).isEqualTo(TODAY);
         assertThat(professor.centerId()).isEqualTo(ccet.getId());
         assertThat(professor.centerName()).isEqualTo("CCET");
         assertThat(professor.statusHistory()).isEmpty();
-        // D25: the response says where the invitation goes and carries no password.
-        assertThat(registered.accountId()).isEqualTo(ACCOUNT);
-        assertThat(professor.accountId()).isEqualTo(ACCOUNT);
-        assertThat(registered.invitationSentTo()).isEqualTo("ana@ucsal.br");
-        verify(accounts).createForProfessor(new CreateAccountCommand(professor.id(), "ana@ucsal.br"));
+        // The account is the next step of the saga ORQ-02, in the identity-service (D53).
+        assertThat(professor.accountId()).isNull();
+        verifyNoInteractions(accounts);
     }
 
     @Test
-    void createTellsWhenTheInvitationLeftAndReadsItOnlyAfterTheCommit() {
-        // The e-mail leaves after the commit and the commit does not wait for it (D25, IDA-11):
-        // the mock commit plays the part of the mailer, so the outcome is only true if read after it.
-        doAnswer(call -> {
-            invitationLeft = true;
-            return null;
-        }).when(transactionManager).commit(any());
-
-        CreatedProfessorResponse registered = service.create(ADMIN, createRequest(ccet.getId(), "M-1", "ana@ucsal.br"));
-
-        assertThat(registered.emailSent()).isTrue();
-        InOrder order = inOrder(accounts, transactionManager);
-        order.verify(accounts).createForProfessor(any());
-        order.verify(transactionManager).commit(any());
-    }
-
-    @Test
-    void createTellsWhenTheInvitationDidNotLeaveAndTheRegistrationStands() {
-        // RN029: the sending failed, so the outcome stays false. The professor, the account and the
-        // audit event are kept (the transaction committed) and the administrator resends the invitation.
-        CreatedProfessorResponse registered = service.create(ADMIN, createRequest(ccet.getId(), "M-1", "ana@ucsal.br"));
-
-        assertThat(registered.emailSent()).isFalse();
-        assertThat(registered.accountId()).isEqualTo(ACCOUNT);
-        assertThat(registered.professor().status()).isEqualTo(RegistrationStatus.ACTIVE);
-        verify(professors).saveAndFlush(any(Professor.class));
-        verify(transactionManager).commit(any());
-        verify(transactionManager, never()).rollback(any());
-        assertThat(capturedEvents().getFirst().operationType()).isEqualTo(OperationType.CREATE);
-    }
-
-    @Test
-    void createSavesTheProfessorBeforeCreatingTheAccount() {
-        // The account points to the professor by id (D15): the id must exist before the call.
-        service.create(ADMIN, createRequest(ccet.getId(), "M-1", "ana@ucsal.br"));
-
-        InOrder order = inOrder(professors, accounts);
-        order.verify(professors).saveAndFlush(any(Professor.class));
-        order.verify(accounts).createForProfessor(any());
-    }
-
-    @Test
-    void createPublishesTheAuditEventWithTheAdministrator() {
-        service.create(ADMIN, createRequest(ccet.getId(), "M-1", "ana@ucsal.br"));
+    void registerPublishesTheAuditEventWithTheAdministrator() {
+        service.register(ADMIN, createRequest(ccet.getId(), "M-1", "ana@ucsal.br"));
 
         AuditEvent event = capturedEvents().getFirst();
         assertThat(event.userId()).isEqualTo(ADMIN);
@@ -185,82 +127,97 @@ class ProfessorServiceTest {
     }
 
     @Test
-    void createRefusesUnknownCenter() {
-        assertThatThrownBy(() -> service.create(ADMIN, createRequest(UUID.randomUUID(), "M-1", "ana@ucsal.br")))
+    void registerRefusesUnknownCenter() {
+        assertThatThrownBy(() -> service.register(ADMIN, createRequest(UUID.randomUUID(), "M-1", "ana@ucsal.br")))
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessage("CA não encontrado.");
-        verifyNoInteractions(accounts);
     }
 
     @Test
-    void createRefusesInactiveCenter() {
+    void registerRefusesInactiveCenter() {
         // RN008: an inactive CA does not receive new professors.
         ccet.deactivate();
 
-        assertThatThrownBy(() -> service.create(ADMIN, createRequest(ccet.getId(), "M-1", "ana@ucsal.br")))
+        assertThatThrownBy(() -> service.register(ADMIN, createRequest(ccet.getId(), "M-1", "ana@ucsal.br")))
                 .isInstanceOf(BusinessRuleException.class);
         verify(professors, never()).saveAndFlush(any());
-        verifyNoInteractions(accounts);
     }
 
     @Test
-    void createRefusesEmailAlreadyUsedIgnoringCase() {
+    void registerRefusesEmailAlreadyUsedIgnoringCase() {
         // RN027: the repository compares lower(email); the service passes the address without spaces.
         when(professors.existsByEmailIgnoreCase("Ana@UCSal.br")).thenReturn(true);
 
-        assertThatThrownBy(() -> service.create(ADMIN, createRequest(ccet.getId(), "M-1", " Ana@UCSal.br ")))
+        assertThatThrownBy(() -> service.register(ADMIN, createRequest(ccet.getId(), "M-1", " Ana@UCSal.br ")))
                 .isInstanceOf(ConflictException.class)
                 .extracting("field").isEqualTo("email");
         verify(professors, never()).saveAndFlush(any());
-        verifyNoInteractions(accounts);
     }
 
     @Test
-    void createRefusesRegistrationNumberAlreadyUsed() {
+    void registerRefusesRegistrationNumberAlreadyUsed() {
         when(professors.existsByRegistrationNumber("M-1")).thenReturn(true);
 
-        assertThatThrownBy(() -> service.create(ADMIN, createRequest(ccet.getId(), "M-1", "ana@ucsal.br")))
+        assertThatThrownBy(() -> service.register(ADMIN, createRequest(ccet.getId(), "M-1", "ana@ucsal.br")))
                 .isInstanceOf(ConflictException.class)
                 .extracting("field").isEqualTo("registrationNumber");
-        verifyNoInteractions(accounts);
+    }
+
+    // ---------------------------------------------------------------- remove after failed registration (ORQ-02)
+
+    @Test
+    void removeAfterFailedRegistrationDeletesTheProfessorAndLogsIt() {
+        Professor ana = existingProfessor("M-1", "Ana", "ana@ucsal.br");
+
+        service.removeAfterFailedRegistration(ADMIN, ana.getId());
+
+        verify(professors).delete(ana);
+        // D08, D55: the CREATE entry stays in the log; this new one says the registration was undone.
+        AuditEvent event = capturedEvents().getFirst();
+        assertThat(event.operationType()).isEqualTo(OperationType.UPDATE);
+        assertThat(event.entityId()).isEqualTo(ana.getId());
+        assertThat(event.oldValues()).containsEntry("email", "ana@ucsal.br");
+        assertThat(event.newValues()).containsEntry("status", "REMOVED")
+                .containsEntry("reason", ProfessorService.REGISTRATION_UNDONE);
     }
 
     @Test
-    void createFailsWhenTheAccountIsRefused() {
-        // Same transaction (D15): the exception of the account leaves the service and undoes the registration.
-        when(accounts.createForProfessor(any()))
-                .thenThrow(new ConflictException("email", "Este e-mail já está em uso por outra conta."));
+    void removeRefusesAProfessorWithHistory() {
+        Professor ana = existingProfessor("M-1", "Ana", "ana@ucsal.br");
+        ana.deactivate("Afastamento", ADMIN, NOW);
 
-        assertThatThrownBy(() -> service.create(ADMIN, createRequest(ccet.getId(), "M-1", "admin@ucsal.br")))
-                .isInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> service.removeAfterFailedRegistration(ADMIN, ana.getId()))
+                .isInstanceOf(BusinessRuleException.class);
+        verify(professors, never()).delete(any(Professor.class));
+    }
+
+    @Test
+    void removeRefusesACoordinator() {
+        Professor ana = existingProfessor("M-1", "Ana", "ana@ucsal.br");
+        when(professors.hasCoordination(ana.getId())).thenReturn(true);
+
+        assertThatThrownBy(() -> service.removeAfterFailedRegistration(ADMIN, ana.getId()))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessage("O docente coordena ou coordenou um CA ou curso e não pode ser removido.");
+        verify(professors, never()).delete(any(Professor.class));
         verify(events, never()).publishEvent(any());
-        verify(transactionManager, never()).commit(any());
-        verify(transactionManager).rollback(any());
     }
 
     // ---------------------------------------------------------------- update (RF016)
 
     @Test
-    void updateWithTheSameEmailDoesNotTouchTheAccount() {
+    void updateChangesTheDataAndAnswersThePreviousEmail() {
         Professor ana = existingProfessor("M-1", "Ana", "ana@ucsal.br");
 
-        ProfessorResponse response = service.update(ADMIN, ana.getId(),
-                new UpdateProfessorRequest("M-10", "Ana Souza", "ana@ucsal.br", "71988880000"));
+        UpdatedProfessorResponse response = service.update(ADMIN, ana.getId(),
+                new UpdateProfessorRequest("M-10", "Ana Souza", " ana.souza@ucsal.br ", "71988880000"));
 
-        assertThat(response.registrationNumber()).isEqualTo("M-10");
-        assertThat(response.fullName()).isEqualTo("Ana Souza");
-        assertThat(response.phone()).isEqualTo("71988880000");
+        assertThat(response.professor().registrationNumber()).isEqualTo("M-10");
+        assertThat(response.professor().fullName()).isEqualTo("Ana Souza");
+        assertThat(response.professor().email()).isEqualTo("ana.souza@ucsal.br");
+        // ORQ-03 changes the login with it and restores it if the account refuses (D53).
+        assertThat(response.previousEmail()).isEqualTo("ana@ucsal.br");
         verify(accounts, never()).updateLogin(any(), anyString());
-    }
-
-    @Test
-    void updateWithNewEmailUpdatesTheLoginOfTheAccount() {
-        Professor ana = existingProfessor("M-1", "Ana", "ana@ucsal.br");
-
-        service.update(ADMIN, ana.getId(), new UpdateProfessorRequest("M-1", "Ana", " ana.souza@ucsal.br ", "71999990000"));
-
-        assertThat(ana.getEmail()).isEqualTo("ana.souza@ucsal.br");
-        verify(accounts).updateLogin(ana.getId(), "ana.souza@ucsal.br");
     }
 
     @Test
@@ -287,19 +244,19 @@ class ProfessorServiceTest {
                 .extracting("field").isEqualTo("registrationNumber");
     }
 
-    @Test
-    void updateFailsWhenTheAccountRefusesTheNewEmail() {
-        // D15: the e-mail is the login of another account (e.g. the initial administrator); the whole
-        // edition is undone by the transaction and no audit event is published.
-        Professor ana = existingProfessor("M-1", "Ana", "ana@ucsal.br");
-        doThrow(new ConflictException("email", "Este e-mail já está em uso por outra conta."))
-                .when(accounts).updateLogin(ana.getId(), "admin@ucsal.br");
+    // ---------------------------------------------------------------- restore e-mail (ORQ-03)
 
-        assertThatThrownBy(() -> service.update(ADMIN, ana.getId(),
-                new UpdateProfessorRequest("M-1", "Ana", "admin@ucsal.br", "71999990000")))
-                .isInstanceOf(ConflictException.class)
-                .hasMessage("Este e-mail já está em uso por outra conta.");
-        verify(events, never()).publishEvent(any());
+    @Test
+    void restoreEmailGivesBackThePreviousOneAndLogsIt() {
+        Professor ana = existingProfessor("M-1", "Ana", "ana.nova@ucsal.br");
+
+        ProfessorResponse response = service.restoreEmail(ADMIN, ana.getId(), "ana@ucsal.br");
+
+        assertThat(response.email()).isEqualTo("ana@ucsal.br");
+        AuditEvent event = capturedEvents().getFirst();
+        assertThat(event.operationType()).isEqualTo(OperationType.UPDATE);
+        assertThat(event.oldValues()).containsEntry("email", "ana.nova@ucsal.br");
+        assertThat(event.newValues()).containsEntry("email", "ana@ucsal.br");
     }
 
     @Test
@@ -327,7 +284,7 @@ class ProfessorServiceTest {
     // ---------------------------------------------------------------- deactivate (RF017, RF018, RN009)
 
     @Test
-    void deactivateRecordsTheHistoryAndBlocksTheAccount() {
+    void deactivateRecordsTheHistoryWithoutTouchingTheAccount() {
         Professor ana = existingProfessor("M-1", "Ana", "ana@ucsal.br");
 
         ProfessorResponse response = service.deactivate(ADMIN, ana.getId(), "Afastamento");
@@ -339,7 +296,8 @@ class ProfessorServiceTest {
             assertThat(entry.changedAt()).isEqualTo(NOW);
             assertThat(entry.changedByAccountId()).isEqualTo(ADMIN);
         });
-        verify(accounts).deactivateAccount(ana.getId());
+        // The account is blocked by the saga ORQ-04 in the identity-service (D53).
+        verify(accounts, never()).deactivateAccount(any());
     }
 
     @Test
@@ -363,7 +321,6 @@ class ProfessorServiceTest {
                 .isInstanceOf(BusinessRuleException.class)
                 .extracting("field").isEqualTo("reason");
         assertThat(ana.isActive()).isTrue();
-        verifyNoInteractions(accounts);
         verify(events, never()).publishEvent(any());
     }
 
@@ -375,7 +332,37 @@ class ProfessorServiceTest {
         assertThatThrownBy(() -> service.deactivate(ADMIN, ana.getId(), "Outro motivo"))
                 .isInstanceOf(BusinessRuleException.class)
                 .hasMessage("O docente já está inativo.");
-        verifyNoInteractions(accounts);
+    }
+
+    // ---------------------------------------------------------------- reactivate (ORQ-04)
+
+    @Test
+    void reactivateAddsAnActiveEntryToTheHistoryAndLogsIt() {
+        Professor ana = existingProfessor("M-1", "Ana", "ana@ucsal.br");
+        ana.deactivate("Afastamento", ADMIN, NOW.minusSeconds(60));
+
+        ProfessorResponse response = service.reactivate(ADMIN, ana.getId());
+
+        assertThat(response.status()).isEqualTo(RegistrationStatus.ACTIVE);
+        // D55: the history only grows; the newest entry first.
+        assertThat(response.statusHistory()).extracting(entry -> entry.status())
+                .containsExactly(RegistrationStatus.ACTIVE, RegistrationStatus.INACTIVE);
+        assertThat(response.statusHistory().getFirst().reason()).isEqualTo(ProfessorService.DEACTIVATION_UNDONE);
+        AuditEvent event = capturedEvents().getFirst();
+        assertThat(event.operationType()).isEqualTo(OperationType.UPDATE);
+        assertThat(event.oldValues()).containsEntry("status", "INACTIVE");
+        assertThat(event.newValues()).containsEntry("status", "ACTIVE")
+                .containsEntry("reason", ProfessorService.DEACTIVATION_UNDONE);
+    }
+
+    @Test
+    void reactivateAnActiveProfessorIsRefused() {
+        Professor ana = existingProfessor("M-1", "Ana", "ana@ucsal.br");
+
+        assertThatThrownBy(() -> service.reactivate(ADMIN, ana.getId()))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessage("O docente já está ativo.");
+        verify(events, never()).publishEvent(any());
     }
 
     // ---------------------------------------------------------------- queries
@@ -429,7 +416,7 @@ class ProfessorServiceTest {
         when(accounts.findAccountIds(Set.of(ana.getId()))).thenReturn(Map.of(ana.getId(), ACCOUNT));
 
         assertThat(service.update(ADMIN, ana.getId(), new UpdateProfessorRequest("M-1", "Ana Souza", "ana@ucsal.br",
-                "71999990000")).accountId()).isEqualTo(ACCOUNT);
+                "71999990000")).professor().accountId()).isEqualTo(ACCOUNT);
         assertThat(service.deactivate(ADMIN, ana.getId(), "Afastamento").accountId()).isEqualTo(ACCOUNT);
     }
 

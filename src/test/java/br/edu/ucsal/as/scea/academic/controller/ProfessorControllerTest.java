@@ -3,7 +3,6 @@ package br.edu.ucsal.as.scea.academic.controller;
 import br.edu.ucsal.as.scea.academic.persistence.RegistrationStatus;
 import br.edu.ucsal.as.scea.academic.service.ProfessorService;
 import br.edu.ucsal.as.scea.academic.service.dto.CreateProfessorRequest;
-import br.edu.ucsal.as.scea.academic.service.dto.CreatedProfessorResponse;
 import br.edu.ucsal.as.scea.academic.service.dto.ProfessorResponse;
 import br.edu.ucsal.as.scea.academic.service.dto.ProfessorStatusResponse;
 import br.edu.ucsal.as.scea.academic.service.dto.UpdateProfessorRequest;
@@ -43,7 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * HTTP layer of the professor (EST-04): routes, status codes, validation, error format, the
+ * HTTP layer of the reads of the professor (EST-04, EST-05): routes, status codes, validation, error format, the
  * administrator coming from the token and the Administrador profile (IDA-03, RNF017). The service
  * is a mock; the rules are tested in {@code ProfessorServiceTest}.
  */
@@ -70,113 +69,19 @@ class ProfessorControllerTest {
     @MockitoBean
     private ProfessorService service;
 
-    // ---------------------------------------------------------------- create
+    // ---------------------------------------------------------------- the changes are sagas (EST-05)
 
+    /** Registering, editing and deactivating also touch the account: the orchestrator does it (ORQ-02 to ORQ-04). */
     @Test
-    void createReturns201WithTheAccountAndTheInvitationButNoPassword() throws Exception {
-        when(service.create(eq(ADMIN_ID), any(CreateProfessorRequest.class)))
-                .thenReturn(new CreatedProfessorResponse(response(RegistrationStatus.ACTIVE), ACCOUNT_ID, "ana@ucsal.br", true));
-
+    void changesAreNotPublicRoutesOfTheAcademicServiceAnymore() throws Exception {
         mvc.perform(post("/professors").with(admin()).contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.professor.id").value(ID.toString()))
-                .andExpect(jsonPath("$.professor.status").value("ACTIVE"))
-                .andExpect(jsonPath("$.accountId").value(ACCOUNT_ID.toString()))
-                .andExpect(jsonPath("$.invitationSentTo").value("ana@ucsal.br"))
-                .andExpect(jsonPath("$.emailSent").value(true))
-                .andExpect(jsonPath("$..password").doesNotExist());
-    }
-
-    @Test
-    void createWhenTheInvitationDidNotLeaveIsStill201AndSaysSo() throws Exception {
-        // RN029, IDA-11: the registration stands; the administrator resends the invitation.
-        when(service.create(eq(ADMIN_ID), any(CreateProfessorRequest.class)))
-                .thenReturn(new CreatedProfessorResponse(response(RegistrationStatus.ACTIVE), ACCOUNT_ID, "ana@ucsal.br", false));
-
-        mvc.perform(post("/professors").with(admin()).contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.accountId").value(ACCOUNT_ID.toString()))
-                .andExpect(jsonPath("$.emailSent").value(false));
-    }
-
-    @Test
-    void createValidatesTheBody() throws Exception {
-        mvc.perform(post("/professors").with(admin()).contentType(MediaType.APPLICATION_JSON).content("""
-                        {"registrationNumber": " ", "fullName": "Ana", "email": "not-an-email", "phone": "123"}"""))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.fields[*].field").value(hasItem("centerId")))
-                .andExpect(jsonPath("$.fields[*].field").value(hasItem("registrationNumber")))
-                .andExpect(jsonPath("$.fields[*].field").value(hasItem("email")))
-                .andExpect(jsonPath("$.fields[*].field").value(hasItem("phone")))
-                .andExpect(jsonPath("$.fields[*].field").value(not(hasItem("fullName"))));
-        verifyNoInteractions(service);
-    }
-
-    @Test
-    void createWithEmailInUseReturns409() throws Exception {
-        when(service.create(eq(ADMIN_ID), any(CreateProfessorRequest.class)))
-                .thenThrow(new ConflictException("email", "Já existe um docente com este e-mail."));
-
-        mvc.perform(post("/professors").with(admin()).contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.fields[0].field").value("email"))
-                .andExpect(jsonPath("$.fields[0].message").value("Já existe um docente com este e-mail."));
-    }
-
-    // ---------------------------------------------------------------- update
-
-    @Test
-    void updateReturns200() throws Exception {
-        when(service.update(eq(ADMIN_ID), eq(ID), any(UpdateProfessorRequest.class)))
-                .thenReturn(response(RegistrationStatus.ACTIVE));
-
+                .andExpect(status().isMethodNotAllowed());
         mvc.perform(put("/professors/{id}", ID).with(admin()).contentType(MediaType.APPLICATION_JSON).content(UPDATE_BODY))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value(ID.toString()));
-    }
-
-    @Test
-    void updateRefusesTheCenter() throws Exception {
-        // D30: the CA is fixed after registration; centerId is an unknown field of the edition.
-        mvc.perform(put("/professors/{id}", ID).with(admin()).contentType(MediaType.APPLICATION_JSON).content("""
-                        {"centerId": "%s", "registrationNumber": "M-1", "fullName": "Ana Souza",
-                         "email": "ana@ucsal.br", "phone": "71999990000"}""".formatted(CENTER_ID)))
-                .andExpect(status().isBadRequest());
-        verifyNoInteractions(service);
-    }
-
-    // ---------------------------------------------------------------- deactivate
-
-    @Test
-    void deactivateSendsTheReasonAndTheAdministrator() throws Exception {
-        when(service.deactivate(ADMIN_ID, ID, "Afastamento")).thenReturn(response(RegistrationStatus.INACTIVE));
-
+                .andExpect(status().isMethodNotAllowed());
         mvc.perform(patch("/professors/{id}/deactivate", ID).with(admin()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"reason\": \"Afastamento\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("INACTIVE"))
-                .andExpect(jsonPath("$.statusHistory[0].reason").value("Afastamento"))
-                .andExpect(jsonPath("$.statusHistory[0].changedByAccountId").value(ADMIN_ID.toString()));
-    }
-
-    @Test
-    void deactivateWithoutReasonReturns400() throws Exception {
-        mvc.perform(patch("/professors/{id}/deactivate", ID).with(admin()).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"reason\": \" \"}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.fields[0].field").value("reason"));
+                .andExpect(status().is4xxClientError());
         verifyNoInteractions(service);
-    }
-
-    @Test
-    void deactivateAnInactiveProfessorReturns422() throws Exception {
-        when(service.deactivate(ADMIN_ID, ID, "Outro"))
-                .thenThrow(new BusinessRuleException("O docente já está inativo."));
-
-        mvc.perform(patch("/professors/{id}/deactivate", ID).with(admin()).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"reason\": \"Outro\"}"))
-                .andExpect(status().isUnprocessableEntity())
-                .andExpect(jsonPath("$.message").value("O docente já está inativo."));
     }
 
     // ---------------------------------------------------------------- queries and access
@@ -224,9 +129,6 @@ class ProfessorControllerTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("Acesso negado"));
         mvc.perform(get("/professors/{id}", ID).with(account("USER")))
-                .andExpect(status().isForbidden());
-        mvc.perform(post("/professors").with(account("COLLABORATOR")).contentType(MediaType.APPLICATION_JSON)
-                        .content(CREATE_BODY))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(service);
     }

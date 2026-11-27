@@ -6,7 +6,7 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /**
- * {@link CenterSpacesQuery} while the client of the spaces-service does not exist (EST-02 → EST-04, D51).
+ * {@link CenterSpacesQuery} while the client of the spaces-service does not exist (EST-02 → EST-04, D52).
  *
  * <p>Refuses with 503 instead of answering {@code false}: without knowing the spaces, deactivating
  * the Academic Center could leave an active space in an inactive CA, which D28 forbids.
