@@ -50,7 +50,9 @@ class AcademicServiceApplicationTests {
                 select table_name from information_schema.tables
                 where table_schema = 'scea' and table_name <> 'flyway_schema_history' order by table_name""", String.class);
 
-        assertThat(tables).hasSize(12).allMatch(table -> table.startsWith("academic_"));
+        // The 12 tables of the module and the outbox of the audit events (EST-06).
+        assertThat(tables).hasSize(13).contains("audit_outbox")
+                .filteredOn(table -> !table.equals("audit_outbox")).allMatch(table -> table.startsWith("academic_"));
         assertThat(jdbc.queryForObject("select count(*) from scea.academic_shift", Integer.class)).isPositive();
     }
 

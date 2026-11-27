@@ -46,6 +46,11 @@ identity-service.
 
 Sem CORS aqui: só o gateway conversa com o navegador.
 
+**Auditoria (EST-06):** cada operação grava o evento de auditoria na tabela `audit_outbox` **na mesma transação**
+(D08), e uma tarefa a cada 2 s publica na exchange `scea.audit` do RabbitMQ (compose do ORCHESTRATOR), marcando como
+enviado só quando o RabbitMQ confirma. Com o RabbitMQ fora, a operação funciona normalmente e o evento espera na
+tabela até ele voltar. O código fica em `shared/audit/outbox`, igual em todos os serviços.
+
 Cadastrar, editar e inativar docente são **sagas do orquestrador** (mexem também na conta, no identity): o
 gateway manda essas rotas a ele, e ele chama as rotas internas daqui (`/internal/professors`), cada passo com a
 sua compensação (EST-05):
