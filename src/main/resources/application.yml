@@ -23,6 +23,18 @@ spring:
     schemas: scea
     default-schema: scea
 
+  # RabbitMQ of the infrastructure compose (TEDUND2BESMATT1GR2_ORCHESTRATOR, INF-04): the audit events (EST-06).
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:scea}
+    password: ${RABBITMQ_PASSWORD:}
+    # The outbox marks an event as sent only when RabbitMQ confirms it reached a queue (D48).
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+
   jackson:
     time-zone: America/Bahia
     deserialization:
@@ -43,6 +55,12 @@ springdoc:
     path: /swagger-ui.html
     operations-sorter: alpha
     tags-sorter: alpha
+
+management:
+  health:
+    # RabbitMQ off the air does not stop this service: the outbox keeps the events until it is back (EST-06).
+    rabbit:
+      enabled: false
 
 eureka:
   client:
