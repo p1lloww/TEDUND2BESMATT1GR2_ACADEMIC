@@ -42,7 +42,7 @@ identity-service.
 | Código comum | `br.edu.ucsal.as.scea.shared` | cópia do `shared/` do monólito, sem `mail` (D50) |
 | Segurança | `shared/security/SecurityConfig`, `JwtConfig` | resource server: confere assinatura, expiração e emissor do JWT HS256 (D49) |
 | Módulo | `br.edu.ucsal.as.scea.academic` | pacote `academic/` do monólito sem mudança de regra (EST-02) |
-| Contas e espaços | `identity/api` (contrato) e `academic/client` | contrato da `AccountsApi` copiado do identity; até o EST-04, `PendingAccountsApi` e `PendingCenterSpacesQuery` respondem 503 a tudo que depende do outro serviço |
+| Contas e espaços | `identity/api` (contrato, só leituras) e `academic/client` | `HttpAccountsApi` e `HttpCenterSpacesQuery` (`@HttpExchange` via Eureka, token repassado): o id da conta de cada docente, o emissor dos relatórios e se o CA tem espaços ativos (EST-04) |
 
 Sem CORS aqui: só o gateway conversa com o navegador.
 
@@ -58,11 +58,12 @@ sua compensação (EST-05):
 | Passo | Compensação (se a conta falhar) |
 |---|---|
 | `POST /internal/professors` (docente sem conta) | `DELETE /internal/professors/{id}` |
-| `PUT /internal/professors/{id}` (devolve o e-mail anterior) | `PUT /internal/professors/{id}/email` |
+| `PUT /internal/professors/{id}` (devolve o e-mail anterior) | o mesmo `PUT` com os dados de antes |
 | `PATCH /internal/professors/{id}/deactivate` | `PATCH /internal/professors/{id}/reactivate` |
 
-Até o EST-04 (clientes HTTP do identity e do spaces), inativar centro acadêmico e emitir os relatórios respondem
-**503**, sem deixar nada pela metade.
+O academic lê do identity-service o id da conta de cada docente e o e-mail de quem emite os relatórios, e pergunta ao
+spaces-service se o CA tem espaços ativos antes de inativá-lo (D28). Se um desses serviços não responde, a operação
+recebe **503** com o nome do serviço, nunca um palpite.
 
 ## Testes
 

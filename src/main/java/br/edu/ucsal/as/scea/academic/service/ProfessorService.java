@@ -45,8 +45,8 @@ import java.util.stream.Collectors;
  *
  * <p>The changes touch only the professor (EST-05): the access account lives in the identity-service and
  * the orchestrator calls both in the sagas ORQ-02 to ORQ-04. When the account step fails, the saga calls
- * the compensations here ({@link #removeAfterFailedRegistration}, {@link #restoreEmail},
- * {@link #reactivate}), each one a new audit entry: the log is never erased (D08, D55). The reads still
+ * the compensations here ({@link #removeAfterFailedRegistration}, {@link #reactivate}; the edition is undone by
+ * writing the data before back with {@link #update}), each one a new audit entry: the log is never erased (D08, D55). The reads still
  * show the account id, through {@link AccountsApi} (EST-04).
  */
 @Service
@@ -119,7 +119,8 @@ public class ProfessorService {
 
     /**
      * Changes the data of the professor (RF016); the CA is fixed (D30). The answer carries the e-mail it
-     * had: the saga ORQ-03 changes the login when it differs and restores it here if the account refuses.
+     * had: the saga ORQ-03 changes the login when it differs, and writes the data before back here if the account
+     * refuses.
      */
     @Transactional
     public UpdatedProfessorResponse update(UUID administratorId, UUID professorId, UpdateProfessorRequest request) {
@@ -173,19 +174,6 @@ public class ProfessorService {
 
         publish(administratorId, OperationType.UPDATE, professorId, before,
                 auditMap("status", "REMOVED", "reason", REGISTRATION_UNDONE));
-    }
-
-    /** Undoes the e-mail of an edition the account refused (ORQ-03): the professor gets back the one it had. */
-    @Transactional
-    public ProfessorResponse restoreEmail(UUID administratorId, UUID professorId, String previousEmail) {
-        Professor professor = findProfessor(professorId);
-        checkEmailIsFree(previousEmail, professorId);
-        Map<String, String> before = values(professor);
-        professor.restoreEmail(previousEmail);
-        professors.saveAndFlush(professor);
-
-        publish(administratorId, OperationType.UPDATE, professorId, before, values(professor));
-        return response(professor);
     }
 
     /** Undoes a deactivation whose account could not be blocked (ORQ-04), with a new entry in the history. */

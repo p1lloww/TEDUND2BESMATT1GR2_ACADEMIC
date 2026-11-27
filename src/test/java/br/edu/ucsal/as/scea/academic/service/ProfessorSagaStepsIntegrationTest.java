@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import br.edu.ucsal.as.scea.TestcontainersConfiguration;
+import br.edu.ucsal.as.scea.identity.api.AccountsApi;
 import br.edu.ucsal.as.scea.academic.persistence.AcademicCenter;
 import br.edu.ucsal.as.scea.academic.persistence.AcademicCenterRepository;
 import br.edu.ucsal.as.scea.academic.persistence.Institution;
@@ -13,7 +14,6 @@ import br.edu.ucsal.as.scea.academic.persistence.RegistrationStatus;
 import br.edu.ucsal.as.scea.academic.service.dto.CreateProfessorRequest;
 import br.edu.ucsal.as.scea.academic.service.dto.ProfessorResponse;
 import br.edu.ucsal.as.scea.academic.service.dto.UpdateProfessorRequest;
-import br.edu.ucsal.as.scea.academic.service.dto.UpdatedProfessorResponse;
 import br.edu.ucsal.as.scea.shared.audit.AuditEvent;
 import br.edu.ucsal.as.scea.shared.audit.OperationType;
 import br.edu.ucsal.as.scea.shared.exception.BusinessRuleException;
@@ -30,6 +30,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
  * Each step of the professor in the sagas followed by its compensation, as the orchestrator will run them
@@ -52,6 +53,10 @@ class ProfessorSagaStepsIntegrationTest {
     private InstitutionRepository institutions;
     @Autowired
     private AuditCapture audit;
+
+    /** The reads of the accounts go to the identity-service (EST-04), which is not up in this test. */
+    @MockitoBean
+    private AccountsApi accounts;
     @Autowired
     private JdbcTemplate jdbc;
 
@@ -90,18 +95,19 @@ class ProfessorSagaStepsIntegrationTest {
         assertThat(audit.events.getLast().newValues()).containsEntry("status", "REMOVED");
     }
 
-    /** ORQ-03 with the new login refused: the professor keeps the new data but gets the old e-mail back. */
+    /** ORQ-03 with the new login refused: the saga writes the data before back (the whole edition is undone). */
     @Test
-    void editionThenRestoreTheEmail() {
+    void editionThenWriteTheDataBeforeBack() {
         ProfessorResponse bia = service.register(ADMIN, request("bia"));
 
-        UpdatedProfessorResponse edited = service.update(ADMIN, bia.id(), new UpdateProfessorRequest(
+        service.update(ADMIN, bia.id(), new UpdateProfessorRequest(
                 bia.registrationNumber(), "Bia Nova", "bia.nova" + suffix + "@ucsal.br", bia.phone()));
-        service.restoreEmail(ADMIN, bia.id(), edited.previousEmail());
+        service.update(ADMIN, bia.id(), new UpdateProfessorRequest(
+                bia.registrationNumber(), bia.fullName(), bia.email(), bia.phone()));
 
         var saved = professors.findById(bia.id()).orElseThrow();
         assertThat(saved.getEmail()).isEqualTo(bia.email());
-        assertThat(saved.getFullName()).isEqualTo("Bia Nova");
+        assertThat(saved.getFullName()).isEqualTo(bia.fullName());
         assertThat(audit.events).extracting(AuditEvent::operationType)
                 .containsExactly(OperationType.CREATE, OperationType.UPDATE, OperationType.UPDATE);
     }

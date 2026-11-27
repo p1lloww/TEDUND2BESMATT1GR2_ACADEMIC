@@ -134,14 +134,6 @@ public class Professor {
     }
 
     /**
-     * Compensation of an edition whose new e-mail the account refused (saga ORQ-03, EST-05): the professor
-     * gets back the e-mail it had, which is still the login of the account.
-     */
-    public void restoreEmail(String previousEmail) {
-        this.email = Objects.requireNonNull(previousEmail, "previousEmail").strip();
-    }
-
-    /**
      * Compensation of a registration whose account was not created (saga ORQ-02, EST-05): only a professor
      * that is still as it was registered may be removed, never one with a history of status.
      */

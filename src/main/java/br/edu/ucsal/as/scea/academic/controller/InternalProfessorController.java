@@ -4,7 +4,6 @@ import br.edu.ucsal.as.scea.academic.service.ProfessorService;
 import br.edu.ucsal.as.scea.academic.service.dto.CreateProfessorRequest;
 import br.edu.ucsal.as.scea.academic.service.dto.DeactivateProfessorRequest;
 import br.edu.ucsal.as.scea.academic.service.dto.ProfessorResponse;
-import br.edu.ucsal.as.scea.academic.service.dto.RestoreEmailRequest;
 import br.edu.ucsal.as.scea.academic.service.dto.UpdateProfessorRequest;
 import br.edu.ucsal.as.scea.academic.service.dto.UpdatedProfessorResponse;
 import br.edu.ucsal.as.scea.shared.security.AccessProfiles;
@@ -31,7 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <pre>
  * ORQ-02  POST   /internal/professors                  ──▶ professor without account   │ undo: DELETE /internal/professors/{id}
- * ORQ-03  PUT    /internal/professors/{id}             ──▶ professor + previousEmail   │ undo: PUT    /internal/professors/{id}/email
+ * ORQ-03  PUT    /internal/professors/{id}             ──▶ professor + previousEmail   │ undo: the same PUT with the data before
  * ORQ-04  PATCH  /internal/professors/{id}/deactivate  ──▶ professor inactive          │ undo: PATCH  /internal/professors/{id}/reactivate
  * </pre>
  *
@@ -72,13 +71,6 @@ public class InternalProfessorController {
     public UpdatedProfessorResponse update(@AuthenticationPrincipal Jwt token, @PathVariable UUID id,
                                            @Valid @RequestBody UpdateProfessorRequest request) {
         return service.update(administrator(token), id, request);
-    }
-
-    @PutMapping("/{id}/email")
-    @Operation(summary = "Compensação do ORQ-03: devolve ao docente o e-mail anterior, que a conta recusou trocar")
-    public ProfessorResponse restoreEmail(@AuthenticationPrincipal Jwt token, @PathVariable UUID id,
-                                          @Valid @RequestBody RestoreEmailRequest request) {
-        return service.restoreEmail(administrator(token), id, request.email());
     }
 
     @PatchMapping("/{id}/deactivate")
