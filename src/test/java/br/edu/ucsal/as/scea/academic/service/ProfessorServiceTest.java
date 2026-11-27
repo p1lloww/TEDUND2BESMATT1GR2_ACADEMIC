@@ -215,9 +215,8 @@ class ProfessorServiceTest {
         assertThat(response.professor().registrationNumber()).isEqualTo("M-10");
         assertThat(response.professor().fullName()).isEqualTo("Ana Souza");
         assertThat(response.professor().email()).isEqualTo("ana.souza@ucsal.br");
-        // ORQ-03 changes the login with it and restores it if the account refuses (D53).
+        // ORQ-03 changes the login with it, and writes the data before back if the account refuses (D53).
         assertThat(response.previousEmail()).isEqualTo("ana@ucsal.br");
-        verify(accounts, never()).updateLogin(any(), anyString());
     }
 
     @Test
@@ -242,21 +241,6 @@ class ProfessorServiceTest {
                 new UpdateProfessorRequest("M-2", "Ana", "ana@ucsal.br", "71999990000")))
                 .isInstanceOf(ConflictException.class)
                 .extracting("field").isEqualTo("registrationNumber");
-    }
-
-    // ---------------------------------------------------------------- restore e-mail (ORQ-03)
-
-    @Test
-    void restoreEmailGivesBackThePreviousOneAndLogsIt() {
-        Professor ana = existingProfessor("M-1", "Ana", "ana.nova@ucsal.br");
-
-        ProfessorResponse response = service.restoreEmail(ADMIN, ana.getId(), "ana@ucsal.br");
-
-        assertThat(response.email()).isEqualTo("ana@ucsal.br");
-        AuditEvent event = capturedEvents().getFirst();
-        assertThat(event.operationType()).isEqualTo(OperationType.UPDATE);
-        assertThat(event.oldValues()).containsEntry("email", "ana.nova@ucsal.br");
-        assertThat(event.newValues()).containsEntry("email", "ana@ucsal.br");
     }
 
     @Test
@@ -296,8 +280,7 @@ class ProfessorServiceTest {
             assertThat(entry.changedAt()).isEqualTo(NOW);
             assertThat(entry.changedByAccountId()).isEqualTo(ADMIN);
         });
-        // The account is blocked by the saga ORQ-04 in the identity-service (D53).
-        verify(accounts, never()).deactivateAccount(any());
+        // The account is blocked by the saga ORQ-04 in the identity-service (D53): the API has no write anymore.
     }
 
     @Test

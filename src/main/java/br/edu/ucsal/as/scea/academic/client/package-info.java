@@ -1,10 +1,9 @@
 /**
- * Implementations of the ports that, in the monolith, other modules implemented in the same process:
- * {@link br.edu.ucsal.as.scea.identity.api.AccountsApi} (identity-service) and
- * {@link br.edu.ucsal.as.scea.academic.api.CenterSpacesQuery} (spaces-service).
+ * The clients of the other services that the academic-service reads from (EST-04, D47): the
+ * {@link br.edu.ucsal.as.scea.identity.api.AccountsApi} over the internal routes of the identity-service (IDA-04)
+ * and the {@link br.edu.ucsal.as.scea.academic.api.CenterSpacesQuery} over the spaces-service (ESP-03), with
+ * {@code @HttpExchange}, the Eureka (load balancer) and the token of the request forwarded (D54).
  *
- * <p>Until the HTTP clients of the EST-04, the {@code Pending*} classes stand in for them: anything that
- * would change or depend on the answer of the other service is refused with 503, so no operation is
- * left half done nor decided on a guess (D52).
+ * <p>A service that cannot answer is a 503 with its name: the operation is refused instead of decided on a guess.
  */
 package br.edu.ucsal.as.scea.academic.client;

@@ -186,16 +186,6 @@ class InternalProfessorControllerTest {
     }
 
     @Test
-    void restoreEmailSendsThePreviousOne() throws Exception {
-        when(service.restoreEmail(ADMIN_ID, ID, "ana@ucsal.br")).thenReturn(response(RegistrationStatus.ACTIVE));
-
-        mvc.perform(put("/internal/professors/{id}/email", ID).with(admin()).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\": \"ana@ucsal.br\"}"))
-                .andExpect(status().isOk());
-        verify(service).restoreEmail(ADMIN_ID, ID, "ana@ucsal.br");
-    }
-
-    @Test
     void reactivateReturns200() throws Exception {
         when(service.reactivate(ADMIN_ID, ID)).thenReturn(response(RegistrationStatus.ACTIVE));
 

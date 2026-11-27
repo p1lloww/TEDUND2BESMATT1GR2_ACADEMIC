@@ -66,6 +66,8 @@ eureka:
   client:
     service-url:
       defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+    # Finds the identity-service and the spaces-service in ~5 s after they start (EST-04).
+    registry-fetch-interval-seconds: 5
   instance:
     hostname: localhost
     # Heartbeat every 5 s; removed from the registry ~20 s after stopping without notice (INF-01).
@@ -76,3 +78,6 @@ scea:
   # Same secret in every service: the identity-service signs, the others check (D09, D49).
   jwt:
     secret: ${SCEA_JWT_SECRET:}
+  # Time limit of each call to the identity-service and the spaces-service (EST-04).
+  clients:
+    timeout: ${SCEA_CLIENTS_TIMEOUT:PT5S}

@@ -150,15 +150,6 @@ class ProfessorTest {
     }
 
     @Test
-    void restoreEmailGivesBackThePreviousOne() {
-        ana.update("M-1", "Ana Souza", "ana.nova@ucsal.br", "71999990000");
-
-        ana.restoreEmail(" Ana@UCSal.br ");
-
-        assertThat(ana.getEmail()).isEqualTo("Ana@UCSal.br");
-    }
-
-    @Test
     void onlyAProfessorAsRegisteredMayBeRemoved() {
         ana.requireRemovableAfterFailedRegistration();
 
