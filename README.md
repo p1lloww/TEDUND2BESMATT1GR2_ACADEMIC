@@ -65,6 +65,21 @@ O academic lê do identity-service o id da conta de cada docente e o e-mail de q
 spaces-service se o CA tem espaços ativos antes de inativá-lo (D28). Se um desses serviços não responde, a operação
 recebe **503** com o nome do serviço, nunca um palpite.
 
+O spaces-service e o requests-service leem daqui a `AcademicApi`, uma rota por método (EST-03). Levam o token do
+usuário em nome de quem a operação roda, de qualquer perfil (D54). Resultado vazio é **200 com o campo nulo**, não
+404, como no identity:
+
+| Rota | Resposta | Método da `AcademicApi` |
+|---|---|---|
+| `GET /internal/centers/{centerId}/institution` | `{institutionId}` (nulo se o CA não existe) | `findCenterInstitutionId` (RN030, D26) |
+| `GET /internal/centers/{centerId}/active` | `{active}` | `isCenterActive` (RN008, RN013) |
+| `GET /internal/accounts/{accountId}/center` | `{centerId}` (nulo sem docente ativo) | `findActiveAccountCenterId` (RN015) |
+| `GET /internal/accounts/{accountId}/professor` | `{professor: ProfessorSummary}` (nulo sem docente ativo) | `findActiveAccountProfessor` (RN030, RF039) |
+| `POST /internal/professors/summaries` `{professorIds: [uuid]}` (até 200) | `{professors: {id: ProfessorSummary}}` (id desconhecido fica de fora) | `findProfessors` (RF030, RF042) |
+
+`ProfessorSummary` = `{professorId, fullName, centerId, centerName, institutionId}`, o record de `academic/api`.
+As duas rotas de conta perguntam ao identity qual é o docente da conta: sem o identity, **503**.
+
 ## Testes
 
 ```bash
